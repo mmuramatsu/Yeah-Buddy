@@ -15,11 +15,14 @@ from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
 from app.database import get_db, parse_iso_utc, utc_now_iso
+from app.routers.days import _fetch_days_with_exercises
 from app.schemas import (
     AvgDurationByDay,
     ExerciseProgressPoint,
     ExerciseSetDetail,
     RecentSessionItem,
+    RoutineImportRequest,
+    RoutineImportResponse,
     StatsSummaryResponse,
     TrackableExerciseItem,
     WorkoutDateEntry,
@@ -334,4 +337,78 @@ def export_sqlite(conn: sqlite3.Connection = Depends(get_db)) -> FileResponse:
         media_type="application/x-sqlite3",
         filename=filename,
         background=BackgroundTask(_cleanup_file, tmp_path),
+    )
+
+
+@router.post(
+    "/admin/import/routines",
+    response_model=RoutineImportResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def import_routines(
+    payload: RoutineImportRequest,
+    conn: sqlite3.Connection = Depends(get_db),
+) -> RoutineImportResponse:
+    """Import training days and exercises from JSON in a single transaction.
+
+    Supports two modes:
+      - 'append': appends imported days after existing active days.
+      - 'replace_active': soft-archives currently active days (preserving history) before importing.
+    """
+    archived_days_count = 0
+    created_day_ids: list[int] = []
+    imported_exercises_count = 0
+
+    with conn:
+        if payload.mode == "replace_active":
+            cur = conn.execute("UPDATE training_days SET is_active = 0 WHERE is_active = 1")
+            archived_days_count = cur.rowcount if cur.rowcount is not None and cur.rowcount > 0 else 0
+            next_sort_order = 0
+        else:
+            row = conn.execute(
+                "SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_order FROM training_days WHERE is_active = 1"
+            ).fetchone()
+            next_sort_order = int(row["next_order"])
+
+        for day_offset, day_item in enumerate(payload.days):
+            day_cur = conn.execute(
+                "INSERT INTO training_days (name, sort_order, is_active) VALUES (?, ?, 1)",
+                (day_item.name, next_sort_order + day_offset),
+            )
+            day_id = int(day_cur.lastrowid)
+            created_day_ids.append(day_id)
+
+            for ex_idx, ex in enumerate(day_item.exercises):
+                conn.execute(
+                    """
+                    INSERT INTO exercises (
+                        training_day_id, name, target_sets, target_reps,
+                        default_weight, rest_seconds, notes, sort_order, is_archived
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
+                    """,
+                    (
+                        day_id,
+                        ex.name,
+                        ex.target_sets,
+                        ex.target_reps,
+                        ex.default_weight,
+                        ex.rest_seconds,
+                        ex.notes,
+                        ex_idx,
+                    ),
+                )
+                imported_exercises_count += 1
+
+    created_days = [
+        _fetch_days_with_exercises(conn, include_archived=False, day_id=did)[0]
+        for did in created_day_ids
+    ]
+
+    return RoutineImportResponse(
+        mode=payload.mode,
+        archived_days_count=archived_days_count,
+        imported_days_count=len(created_days),
+        imported_exercises_count=imported_exercises_count,
+        days=created_days,
     )

@@ -203,3 +203,32 @@ export interface ExerciseUpdatePayload {
   is_archived?: boolean;
   training_day_id?: number;
 }
+
+export type RoutineImportMode = 'append' | 'replace_active';
+
+export interface ImportExerciseItem {
+  name: string;
+  target_sets: number;
+  target_reps: string;
+  default_weight?: number | null;
+  rest_seconds?: number;
+  notes?: string | null;
+}
+
+export interface ImportTrainingDayItem {
+  name: string;
+  exercises: ImportExerciseItem[];
+}
+
+export interface RoutineImportPayload {
+  mode: RoutineImportMode;
+  days: ImportTrainingDayItem[];
+}
+
+export interface RoutineImportResponse {
+  mode: RoutineImportMode;
+  archived_days_count: number;
+  imported_days_count: number;
+  imported_exercises_count: number;
+  days: TrainingDay[];
+}

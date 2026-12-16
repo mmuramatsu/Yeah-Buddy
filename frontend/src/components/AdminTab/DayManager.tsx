@@ -24,10 +24,11 @@ import type {
 import { ExerciseForm } from './ExerciseForm';
 
 interface DayManagerProps {
+  reloadKey: number;
   onMutated: () => void;
 }
 
-export function DayManager({ onMutated }: DayManagerProps) {
+export function DayManager({ reloadKey, onMutated }: DayManagerProps) {
   const [days, setDays] = useState<TrainingDay[]>([]);
   const [includeArchived, setIncludeArchived] = useState<boolean>(false);
   const [selectedDayId, setSelectedDayId] = useState<number | null>(null);
@@ -67,7 +68,7 @@ export function DayManager({ onMutated }: DayManagerProps) {
 
   useEffect(() => {
     loadDays();
-  }, [loadDays]);
+  }, [loadDays, reloadKey]);
 
   const selectedDay = days.find((d) => d.id === selectedDayId) ?? days[0] ?? null;
 

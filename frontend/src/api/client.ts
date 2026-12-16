@@ -7,6 +7,8 @@ import type {
   ExerciseUpdatePayload,
   HealthResponse,
   NextWorkoutResponse,
+  RoutineImportPayload,
+  RoutineImportResponse,
   StatsSummary,
   TrainingDay,
   WorkoutSession,
@@ -198,6 +200,13 @@ export const api = {
 
   getExerciseProgression: (exerciseId: number) =>
     apiRequest<ExerciseProgressPoint[]>(`/api/stats/exercises/${exerciseId}`),
+
+  // Admin Routine Import
+  importRoutines: (payload: RoutineImportPayload) =>
+    apiRequest<RoutineImportResponse>('/api/admin/import/routines', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
   // Admin Exports
   async downloadExport(kind: 'json' | 'sqlite'): Promise<string> {

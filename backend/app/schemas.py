@@ -322,3 +322,38 @@ class ExerciseProgressPoint(BaseModel):
     total_reps: int
     sets_completed: int
     sets: list[ExerciseSetDetail] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Admin: Routine JSON Import
+# ---------------------------------------------------------------------------
+
+
+class ImportExerciseItem(ExerciseBase):
+    pass
+
+
+class ImportTrainingDayItem(BaseModel):
+    name: str = Field(..., min_length=1, max_length=200)
+    exercises: list[ImportExerciseItem] = Field(default_factory=list)
+
+    @field_validator("name")
+    @classmethod
+    def strip_day_name(cls, v: str) -> str:
+        stripped = v.strip()
+        if not stripped:
+            raise ValueError("Day name cannot be empty or whitespace")
+        return stripped
+
+
+class RoutineImportRequest(BaseModel):
+    mode: Literal["append", "replace_active"] = "append"
+    days: list[ImportTrainingDayItem] = Field(..., min_length=1, max_length=50)
+
+
+class RoutineImportResponse(BaseModel):
+    mode: Literal["append", "replace_active"]
+    archived_days_count: int
+    imported_days_count: int
+    imported_exercises_count: int
+    days: list[TrainingDayResponse] = Field(default_factory=list)

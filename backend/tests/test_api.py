@@ -374,3 +374,87 @@ def test_spa_static_serving_and_manifest_mime(client, tmp_path: Path, monkeypatc
     assert api_404.status_code == 404
     assert api_404.headers["content-type"].startswith("application/json")
 
+
+def test_admin_routine_import_append_and_replace_active(client):
+    test_client, _ = client
+
+    # Seed an existing day + completed workout to verify FR-11 historical integrity on replace_active
+    old_day = test_client.post("/api/days", json={"name": "Old Split - Day 1"}).json()
+    old_ex = test_client.post(
+        f"/api/days/{old_day['id']}/exercises",
+        json={"name": "Old Bench", "target_sets": 1, "target_reps": "10", "default_weight": 50.0},
+    ).json()
+    sess = test_client.post("/api/workouts/start", json={"training_day_id": old_day["id"]}).json()
+    test_client.patch(
+        f"/api/workouts/{sess['id']}/logs",
+        json={"logs": [{"exercise_id": old_ex["id"], "set_number": 1, "reps_done": 10, "weight_used": 50.0, "is_completed": True}]},
+    )
+    test_client.post(f"/api/workouts/{sess['id']}/finish", json={"status": "completed"})
+
+    # Append mode keeps Old Split active and appends new day after it
+    append_resp = test_client.post(
+        "/api/admin/import/routines",
+        json={
+            "mode": "append",
+            "days": [
+                {
+                    "name": "Dia 1: Push",
+                    "exercises": [
+                        {
+                            "name": "Supino Inclinado",
+                            "target_sets": 4,
+                            "target_reps": "6-8",
+                            "default_weight": None,
+                            "rest_seconds": 150,
+                            "notes": "Banco 30-45 graus",
+                        }
+                    ],
+                }
+            ],
+        },
+    )
+    assert append_resp.status_code == 201
+    append_data = append_resp.json()
+    assert append_data["archived_days_count"] == 0
+    assert append_data["imported_days_count"] == 1
+    assert append_data["imported_exercises_count"] == 1
+    assert len(test_client.get("/api/days").json()) == 2
+
+    # replace_active soft-archives both existing active days and activates the new split
+    replace_resp = test_client.post(
+        "/api/admin/import/routines",
+        json={
+            "mode": "replace_active",
+            "days": [
+                {
+                    "name": "New Push",
+                    "exercises": [
+                        {"name": "Bench Press", "target_sets": 3, "target_reps": "8-10", "rest_seconds": 120},
+                        {"name": "Lateral Raise", "target_sets": 4, "target_reps": "12-15", "rest_seconds": 90},
+                    ],
+                },
+                {
+                    "name": "New Pull",
+                    "exercises": [
+                        {"name": "Lat Pulldown", "target_sets": 4, "target_reps": "8-10", "rest_seconds": 150},
+                    ],
+                },
+            ],
+        },
+    )
+    assert replace_resp.status_code == 201
+    rep = replace_resp.json()
+    assert rep["archived_days_count"] == 2
+    assert rep["imported_days_count"] == 2
+    assert rep["imported_exercises_count"] == 3
+
+    active_days = test_client.get("/api/days").json()
+    assert [d["name"] for d in active_days] == ["New Push", "New Pull"]
+    assert [d["sort_order"] for d in active_days] == [0, 1]
+
+    # Historical workout logs remain intact
+    summary = test_client.get("/api/stats/summary").json()
+    assert summary["total_sessions"] == 1
+    assert summary["recent_sessions"][0]["day_name"] == "Old Split - Day 1"
+
+
