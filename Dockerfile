@@ -11,7 +11,7 @@ RUN npm run build
 
 
 # Stage 2: Python FastAPI runtime serving both /api/* and built static SPA
-FROM python:3.12-slim AS runtime
+FROM python:3.15-slim AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

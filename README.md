@@ -40,7 +40,7 @@ Yeah!Buddy/
 │   ├── index.html
 │   ├── vite.config.ts        # vite-plugin-pwa config (useCredentials + /cdn-cgi/* denylist)
 │   └── package.json
-├── Dockerfile                # Multi-stage build (node:20-alpine -> python:3.12-slim)
+├── Dockerfile                # Multi-stage build (node:20-alpine -> python:3.15-slim)
 └── docker-compose.yml        # No exposed host ports; attached to cloudflared Docker network
 ```
 
