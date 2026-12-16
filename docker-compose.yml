@@ -1,0 +1,17 @@
+services:
+  gym-app:
+    build: .
+    container_name: gym-app
+    restart: unless-stopped
+    environment:
+      - DB_PATH=/app/data/gym.db
+      - TZ=America/Sao_Paulo
+    volumes:
+      - ./data:/app/data
+    networks:
+      - cloudflared_net
+
+networks:
+  cloudflared_net:
+    external: true
+    name: your_existing_tunnel_network  # Update to match your existing cloudflared Docker network
