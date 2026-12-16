@@ -15,6 +15,10 @@ data/
 *.db-wal
 *.db-shm
 
+# Local Docker overrides / private tunnel configs
+docker-compose.override.yml
+docker-compose.cloudflare.yml
+
 # OS / Editor
 .DS_Store
 Thumbs.db

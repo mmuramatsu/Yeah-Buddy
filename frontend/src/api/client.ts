@@ -16,7 +16,7 @@ import type {
 } from './types';
 
 export class CloudflareAuthExpiredError extends Error {
-  constructor(message = 'Your Cloudflare Access session expired. Reload to re-authenticate.') {
+  constructor(message = 'Your authentication session expired. Reload to sign in again.') {
     super(message);
     this.name = 'CloudflareAuthExpiredError';
   }

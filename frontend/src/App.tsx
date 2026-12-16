@@ -211,7 +211,7 @@ export function App() {
               <ShieldAlert className="h-5 w-5 shrink-0 text-amber-500" />
               <span>
                 <strong>Session expired:</strong> Your workout progress is safely preserved on this
-                device. Reload to re-authenticate with Cloudflare Access.
+                device. Reload to sign in again.
               </span>
             </div>
             <button
