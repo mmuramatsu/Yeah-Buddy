@@ -54,12 +54,14 @@ export function TodayWorkout({
   const [sessionNotes, setSessionNotes] = useState<string>('');
   const [confirmAbandon, setConfirmAbandon] = useState<boolean>(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [expandedExerciseId, setExpandedExerciseId] = useState<number | null>(null);
   const [highlightedExerciseId, setHighlightedExerciseId] = useState<number | null>(null);
   const [highlightedSetKey, setHighlightedSetKey] = useState<string | null>(null);
 
   const finishSectionRef = useRef<HTMLDivElement | null>(null);
   const scrollTimeoutRef = useRef<number | null>(null);
   const highlightTimeoutRef = useRef<number | null>(null);
+  const initializedSessionIdRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
@@ -67,6 +69,43 @@ export function TodayWorkout({
       if (highlightTimeoutRef.current !== null) window.clearTimeout(highlightTimeoutRef.current);
     };
   }, []);
+
+  // Automatically expand the topmost incomplete exercise whenever a session loads or starts
+  useEffect(() => {
+    const active = workout.session;
+    if (!active) {
+      initializedSessionIdRef.current = null;
+      setExpandedExerciseId(null);
+      return;
+    }
+    if (initializedSessionIdRef.current === active.id) return;
+    initializedSessionIdRef.current = active.id;
+
+    const firstIncomplete = active.exercises.find(
+      (ex) =>
+        ex.exercise_id !== null &&
+        active.logs.some((l) => l.exercise_id === ex.exercise_id && !l.is_completed),
+    );
+    setExpandedExerciseId(firstIncomplete?.exercise_id ?? null);
+  }, [workout.session]);
+
+  const handleToggleExpand = useCallback(
+    (exerciseId: number) => {
+      const next = expandedExerciseId === exerciseId ? null : exerciseId;
+      setExpandedExerciseId(next);
+      if (next !== null) {
+        if (scrollTimeoutRef.current !== null) window.clearTimeout(scrollTimeoutRef.current);
+        scrollTimeoutRef.current = window.setTimeout(() => {
+          const prefersReduced =
+            typeof window !== 'undefined' &&
+            window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+          const el = document.querySelector<HTMLElement>(`[data-exercise-card="${next}"]`);
+          el?.scrollIntoView({ behavior: prefersReduced ? 'auto' : 'smooth', block: 'start' });
+        }, 80);
+      }
+    },
+    [expandedExerciseId],
+  );
 
   const handleCompletedAction = useCallback(
     (completedExerciseId: number, completedSetNumber: number | null) => {
@@ -119,6 +158,15 @@ export function TodayWorkout({
         target = { kind: 'finish' };
       }
 
+      // Collapse completed exercise and expand the next topmost incomplete exercise
+      if (target.kind === 'set') {
+        setExpandedExerciseId(completedExerciseId);
+      } else if (target.kind === 'exercise') {
+        setExpandedExerciseId(target.exerciseId);
+      } else {
+        setExpandedExerciseId(null);
+      }
+
       if (scrollTimeoutRef.current !== null) window.clearTimeout(scrollTimeoutRef.current);
       if (highlightTimeoutRef.current !== null) window.clearTimeout(highlightTimeoutRef.current);
 
@@ -153,7 +201,7 @@ export function TodayWorkout({
           setHighlightedSetKey(null);
           setHighlightedExerciseId(null);
         }, 1100);
-      }, 140);
+      }, 160);
     },
     [workout.session],
   );
@@ -351,8 +399,12 @@ export function TodayWorkout({
                   meta={exMeta}
                   logs={exLogs}
                   restTimer={restTimer}
+                  isExpanded={
+                    exMeta.exercise_id !== null && expandedExerciseId === exMeta.exercise_id
+                  }
                   highlightedExerciseId={highlightedExerciseId}
                   highlightedSetKey={highlightedSetKey}
+                  onToggleExpand={handleToggleExpand}
                   onUpdateSet={workout.updateSet}
                   onToggleAll={workout.toggleAllExerciseSets}
                   onAddExtraSet={workout.addExtraSet}
