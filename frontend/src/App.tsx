@@ -216,7 +216,7 @@ export function App() {
             </div>
             <button
               type="button"
-              onClick={() => window.location.reload()}
+              onClick={() => window.location.assign('/reauth')}
               className="flex min-h-[40px] items-center gap-1.5 rounded-xl bg-amber-500 px-4 text-xs font-bold text-slate-950 hover:bg-amber-400"
             >
               <RefreshCw className="h-3.5 w-3.5" />

@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
+import { PWA_WORKBOX_CONFIG } from './src/pwa/swConfig';
 
 export default defineConfig({
   plugins: [
@@ -42,25 +43,7 @@ export default defineConfig({
           },
         ],
       },
-      workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
-        cleanupOutdatedCaches: true,
-        clientsClaim: true,
-        skipWaiting: true,
-        navigateFallback: '/index.html',
-        // FR-15: Strictly exclude /cdn-cgi/* and /api/* from SW navigation fallback and caching
-        navigateFallbackDenylist: [/^\/api\//, /^\/cdn-cgi\//],
-        runtimeCaching: [
-          {
-            urlPattern: ({ url }) => url.pathname.startsWith('/cdn-cgi/'),
-            handler: 'NetworkOnly',
-          },
-          {
-            urlPattern: ({ url }) => url.pathname.startsWith('/api/'),
-            handler: 'NetworkOnly',
-          },
-        ],
-      },
+      workbox: PWA_WORKBOX_CONFIG,
       devOptions: {
         enabled: false,
       },

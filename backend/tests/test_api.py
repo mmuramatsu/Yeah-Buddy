@@ -353,10 +353,18 @@ def test_spa_static_serving_and_manifest_mime(client, tmp_path: Path, monkeypatc
     (static_dir / "manifest.webmanifest").write_text('{"name":"Yeah!Buddy"}', encoding="utf-8")
     monkeypatch.setenv("STATIC_DIR", str(static_dir))
 
-    # Root serves index.html
+    # Root serves index.html with X-App-Shell header and no-cache
     root = test_client.get("/")
     assert root.status_code == 200
     assert 'crossorigin="use-credentials"' in root.text
+    assert root.headers.get("x-app-shell") == "yeah-buddy"
+    assert root.headers.get("cache-control") == "no-cache"
+
+    # /reauth redirects back to / with Cache-Control: no-store
+    reauth = test_client.get("/reauth", follow_redirects=False)
+    assert reauth.status_code == 302
+    assert reauth.headers.get("location") == "/"
+    assert reauth.headers.get("cache-control") == "no-store"
 
     # Arbitrary SPA client route falls back to index.html
     spa = test_client.get("/stats/progress")
@@ -456,5 +464,92 @@ def test_admin_routine_import_append_and_replace_active(client):
     summary = test_client.get("/api/stats/summary").json()
     assert summary["total_sessions"] == 1
     assert summary["recent_sessions"][0]["day_name"] == "Old Split - Day 1"
+
+
+def test_mock_cloudflare_access_reauth_flow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Simulate a Cloudflare Access proxy in front of FastAPI for expired vs valid sessions."""
+    db_file = tmp_path / "auth_flow.db"
+    static_dir = tmp_path / "static"
+    static_dir.mkdir()
+    (static_dir / "index.html").write_text("<!doctype html><html><body>Yeah!Buddy</body></html>", encoding="utf-8")
+    monkeypatch.setenv("DB_PATH", str(db_file))
+    monkeypatch.setenv("STATIC_DIR", str(static_dir))
+    init_db(db_file)
+
+    login_url = "https://team.cloudflareaccess.com/cdn-cgi/access/login/gym.example.com"
+
+    class MockCloudflareAccessMiddleware:
+        """Minimal ASGI middleware mimicking Cloudflare Access CF_Authorization enforcement."""
+
+        def __init__(self, inner_app):
+            self.inner_app = inner_app
+
+        async def __call__(self, scope, receive, send):
+            if scope["type"] != "http":
+                await self.inner_app(scope, receive, send)
+                return
+
+            headers = {k.lower(): v for k, v in scope.get("headers", [])}
+            cookie_header = headers.get(b"cookie", b"").decode("latin-1")
+            is_authenticated = "CF_Authorization=valid-session-jwt" in cookie_header
+
+            if not is_authenticated:
+                # Expired/missing cookie: Cloudflare redirects navigations and /api/* to Access login
+                await send(
+                    {
+                        "type": "http.response.start",
+                        "status": 302,
+                        "headers": [
+                            (b"location", login_url.encode("utf-8")),
+                            (b"cache-control", b"no-store"),
+                        ],
+                    }
+                )
+                await send({"type": "http.response.body", "body": b""})
+                return
+
+            await self.inner_app(scope, receive, send)
+
+    proxied_app = MockCloudflareAccessMiddleware(app)
+
+    with TestClient(proxied_app) as proxy_client:
+        # 1. Expired session: /api/* redirects to Cloudflare Access (no X-App-Shell header)
+        api_expired = proxy_client.get("/api/workouts/next", follow_redirects=False)
+        assert api_expired.status_code == 302
+        assert "cloudflareaccess.com" in api_expired.headers["location"]
+        assert "x-app-shell" not in api_expired.headers
+
+        # 2. Expired session: /reauth bypasses SW and hits Cloudflare Access login redirect
+        reauth_expired = proxy_client.get("/reauth", follow_redirects=False)
+        assert reauth_expired.status_code == 302
+        assert "cloudflareaccess.com" in reauth_expired.headers["location"]
+        assert "x-app-shell" not in reauth_expired.headers
+
+        # 3. Expired session: / also redirects cleanly to Cloudflare Access (never cacheable as app shell)
+        root_expired = proxy_client.get("/", follow_redirects=False)
+        assert root_expired.status_code == 302
+        assert "cloudflareaccess.com" in root_expired.headers["location"]
+        assert "x-app-shell" not in root_expired.headers
+
+        # 4. After user re-authenticates and receives CF_Authorization cookie:
+        proxy_client.cookies.set("CF_Authorization", "valid-session-jwt")
+
+        # /reauth now reaches FastAPI and redirects back to /
+        reauth_ok = proxy_client.get("/reauth", follow_redirects=False)
+        assert reauth_ok.status_code == 302
+        assert reauth_ok.headers["location"] == "/"
+        assert reauth_ok.headers["cache-control"] == "no-store"
+
+        # / serves the genuine app shell tagged with X-App-Shell: yeah-buddy
+        root_ok = proxy_client.get("/", follow_redirects=False)
+        assert root_ok.status_code == 200
+        assert root_ok.headers.get("x-app-shell") == "yeah-buddy"
+        assert "Yeah!Buddy" in root_ok.text
+
+        # /api/health succeeds normally
+        health_ok = proxy_client.get("/api/health", follow_redirects=False)
+        assert health_ok.status_code == 200
+        assert health_ok.json() == {"status": "ok", "db": "connected"}
+
 
 

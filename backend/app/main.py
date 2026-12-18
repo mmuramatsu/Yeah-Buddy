@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 
 from app.database import get_db, init_db
 from app.routers import days, stats, workouts
@@ -70,6 +70,16 @@ def api_not_found(path: str):
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"API route '/api/{path}' not found.")
 
 
+@app.get("/reauth", include_in_schema=False)
+def reauth_redirect():
+    """Service-Worker-bypassed route used to trigger reverse-proxy / Cloudflare Access re-login."""
+    return RedirectResponse(
+        url="/",
+        status_code=status.HTTP_302_FOUND,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 @app.get("/{full_path:path}", include_in_schema=False)
 def serve_spa(full_path: str):
     """Serve built frontend static assets and fallback to index.html for SPA routes."""
@@ -90,10 +100,16 @@ def serve_spa(full_path: str):
 
         if requested.is_file():
             headers: dict[str, str] = {}
-            # Never long-cache the Service Worker or manifest so PWA updates work cleanly
+            # Never long-cache the Service Worker, manifest, or HTML shell
             if requested.name in {"sw.js", "registerSW.js", "manifest.webmanifest"}:
                 headers["Cache-Control"] = "no-cache"
+            elif requested.name == "index.html":
+                headers["Cache-Control"] = "no-cache"
+                headers["X-App-Shell"] = "yeah-buddy"
             return FileResponse(requested, headers=headers)
 
     index_file = static_dir / "index.html"
-    return FileResponse(index_file, headers={"Cache-Control": "no-cache"})
+    return FileResponse(
+        index_file,
+        headers={"Cache-Control": "no-cache", "X-App-Shell": "yeah-buddy"},
+    )
