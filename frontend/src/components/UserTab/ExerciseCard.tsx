@@ -6,6 +6,8 @@ interface ExerciseCardProps {
   meta: WorkoutExerciseMeta;
   logs: ExerciseLog[];
   restTimer: RestTimerController;
+  highlightedExerciseId?: number | null;
+  highlightedSetKey?: string | null;
   onUpdateSet: (
     exerciseId: number,
     setNumber: number,
@@ -14,6 +16,7 @@ interface ExerciseCardProps {
   ) => void;
   onToggleAll: (exerciseId: number, completed: boolean) => void;
   onAddExtraSet: (exerciseId: number) => void;
+  onCompletedAction?: (exerciseId: number, setNumber: number | null) => void;
 }
 
 function roundWeight(val: number): number {
@@ -29,13 +32,17 @@ export function ExerciseCard({
   meta,
   logs,
   restTimer,
+  highlightedExerciseId = null,
+  highlightedSetKey = null,
   onUpdateSet,
   onToggleAll,
   onAddExtraSet,
+  onCompletedAction,
 }: ExerciseCardProps) {
   const exerciseId = meta.exercise_id;
   const completedCount = logs.filter((l) => l.is_completed).length;
   const allCompleted = logs.length > 0 && completedCount === logs.length;
+  const isCardHighlighted = exerciseId !== null && highlightedExerciseId === exerciseId;
 
   const handleToggleSet = (log: ExerciseLog) => {
     if (exerciseId === null) return;
@@ -51,6 +58,7 @@ export function ExerciseCard({
       if (restTimer.autoStart && meta.rest_seconds > 0) {
         restTimer.start(meta.rest_seconds, meta.name);
       }
+      onCompletedAction?.(exerciseId, log.set_number);
     }
   };
 
@@ -71,10 +79,13 @@ export function ExerciseCard({
 
   return (
     <section
-      className={`overflow-hidden rounded-2xl border transition-colors ${
-        allCompleted
-          ? 'border-emerald-500/40 bg-emerald-500/[0.04] dark:border-emerald-500/35 dark:bg-obsidian-850'
-          : 'border-slate-200 bg-white dark:border-obsidian-700 dark:bg-obsidian-850'
+      data-exercise-card={exerciseId ?? undefined}
+      className={`scroll-mt-[190px] overflow-hidden rounded-2xl border transition-all duration-300 md:scroll-mt-20 ${
+        isCardHighlighted
+          ? 'border-amber-400 ring-2 ring-amber-400/50 dark:border-amber-400 dark:bg-obsidian-850'
+          : allCompleted
+            ? 'border-emerald-500/40 bg-emerald-500/[0.04] dark:border-emerald-500/35 dark:bg-obsidian-850'
+            : 'border-slate-200 bg-white dark:border-obsidian-700 dark:bg-obsidian-850'
       }`}
     >
       {/* Card Header */}
@@ -129,8 +140,11 @@ export function ExerciseCard({
             onClick={() => {
               const nextAll = !allCompleted;
               onToggleAll(exerciseId, nextAll);
-              if (nextAll && restTimer.autoStart && meta.rest_seconds > 0) {
-                restTimer.start(meta.rest_seconds, meta.name);
+              if (nextAll) {
+                if (restTimer.autoStart && meta.rest_seconds > 0) {
+                  restTimer.start(meta.rest_seconds, meta.name);
+                }
+                onCompletedAction?.(exerciseId, null);
               }
             }}
             className={`flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-all active:scale-95 ${
@@ -156,11 +170,19 @@ export function ExerciseCard({
 
       {/* Sets List */}
       <div className="divide-y divide-slate-100 dark:divide-obsidian-700/60">
-        {logs.map((log) => (
+        {logs.map((log) => {
+          const rowKey = `${log.exercise_id}:${log.set_number}`;
+          const isRowHighlighted = highlightedSetKey === rowKey;
+          return (
           <div
             key={`${log.exercise_id}-${log.set_number}`}
-            className={`px-3 py-3 transition-colors sm:px-4 ${
-              log.is_completed ? 'bg-emerald-500/[0.07] dark:bg-emerald-500/[0.08]' : ''
+            data-set-row={rowKey}
+            className={`scroll-mt-[190px] px-3 py-3 transition-colors duration-300 sm:px-4 md:scroll-mt-24 ${
+              isRowHighlighted
+                ? 'bg-amber-500/15 ring-1 ring-inset ring-amber-400/60 dark:bg-amber-500/15'
+                : log.is_completed
+                  ? 'bg-emerald-500/[0.07] dark:bg-emerald-500/[0.08]'
+                  : ''
             }`}
           >
             <div className="flex items-center gap-2 sm:gap-3">
@@ -286,7 +308,8 @@ export function ExerciseCard({
               </div>
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* Add Extra Set */}

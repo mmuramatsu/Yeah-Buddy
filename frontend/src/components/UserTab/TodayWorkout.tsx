@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CalendarClock,
@@ -14,7 +14,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { api } from '../../api/client';
-import type { NextWorkoutResponse, TrainingDayWithHistory } from '../../api/types';
+import type { ExerciseLog, NextWorkoutResponse, TrainingDayWithHistory } from '../../api/types';
 import type { ActiveWorkoutController } from '../../hooks/useActiveWorkout';
 import type { RestTimerController } from '../../hooks/useRestTimer';
 import { ExerciseCard } from './ExerciseCard';
@@ -54,6 +54,109 @@ export function TodayWorkout({
   const [sessionNotes, setSessionNotes] = useState<string>('');
   const [confirmAbandon, setConfirmAbandon] = useState<boolean>(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [highlightedExerciseId, setHighlightedExerciseId] = useState<number | null>(null);
+  const [highlightedSetKey, setHighlightedSetKey] = useState<string | null>(null);
+
+  const finishSectionRef = useRef<HTMLDivElement | null>(null);
+  const scrollTimeoutRef = useRef<number | null>(null);
+  const highlightTimeoutRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (scrollTimeoutRef.current !== null) window.clearTimeout(scrollTimeoutRef.current);
+      if (highlightTimeoutRef.current !== null) window.clearTimeout(highlightTimeoutRef.current);
+    };
+  }, []);
+
+  const handleCompletedAction = useCallback(
+    (completedExerciseId: number, completedSetNumber: number | null) => {
+      const active = workout.session;
+      if (!active) return;
+
+      const isCompletedAfter = (log: ExerciseLog): boolean => {
+        if (log.exercise_id === completedExerciseId) {
+          if (completedSetNumber === null) return true;
+          if (log.set_number === completedSetNumber) return true;
+        }
+        return log.is_completed;
+      };
+
+      type ScrollTarget =
+        | { kind: 'set'; key: string }
+        | { kind: 'exercise'; exerciseId: number }
+        | { kind: 'finish' };
+
+      let target: ScrollTarget | null = null;
+
+      // 1. If a single set was marked done, move to the topmost uncompleted set in this exercise
+      if (completedSetNumber !== null) {
+        const sameExUncompleted = active.logs
+          .filter((l) => l.exercise_id === completedExerciseId && !isCompletedAfter(l))
+          .sort((a, b) => a.set_number - b.set_number);
+
+        if (sameExUncompleted.length > 0) {
+          const topmostSet = sameExUncompleted[0];
+          target = { kind: 'set', key: `${completedExerciseId}:${topmostSet.set_number}` };
+        }
+      }
+
+      // 2. Otherwise jump to the topmost exercise in the workout that still has uncompleted sets
+      if (!target) {
+        const topmostExercise = active.exercises.find(
+          (candidate) =>
+            candidate.exercise_id !== null &&
+            active.logs.some(
+              (l) => l.exercise_id === candidate.exercise_id && !isCompletedAfter(l),
+            ),
+        );
+        if (topmostExercise?.exercise_id !== null && topmostExercise?.exercise_id !== undefined) {
+          target = { kind: 'exercise', exerciseId: topmostExercise.exercise_id };
+        }
+      }
+
+      // 3. Every set in the entire workout is done -> scroll to Finish Workout button
+      if (!target) {
+        target = { kind: 'finish' };
+      }
+
+      if (scrollTimeoutRef.current !== null) window.clearTimeout(scrollTimeoutRef.current);
+      if (highlightTimeoutRef.current !== null) window.clearTimeout(highlightTimeoutRef.current);
+
+      const resolvedTarget = target;
+      scrollTimeoutRef.current = window.setTimeout(() => {
+        const prefersReduced =
+          typeof window !== 'undefined' &&
+          window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        const behavior: ScrollBehavior = prefersReduced ? 'auto' : 'smooth';
+
+        if (resolvedTarget.kind === 'set') {
+          const el = document.querySelector<HTMLElement>(
+            `[data-set-row="${resolvedTarget.key}"]`,
+          );
+          el?.scrollIntoView({ behavior, block: 'center' });
+          setHighlightedExerciseId(null);
+          setHighlightedSetKey(resolvedTarget.key);
+        } else if (resolvedTarget.kind === 'exercise') {
+          const el = document.querySelector<HTMLElement>(
+            `[data-exercise-card="${resolvedTarget.exerciseId}"]`,
+          );
+          el?.scrollIntoView({ behavior, block: 'start' });
+          setHighlightedSetKey(null);
+          setHighlightedExerciseId(resolvedTarget.exerciseId);
+        } else {
+          finishSectionRef.current?.scrollIntoView({ behavior, block: 'center' });
+          setHighlightedSetKey(null);
+          setHighlightedExerciseId(null);
+        }
+
+        highlightTimeoutRef.current = window.setTimeout(() => {
+          setHighlightedSetKey(null);
+          setHighlightedExerciseId(null);
+        }, 1100);
+      }, 140);
+    },
+    [workout.session],
+  );
 
   const loadNextWorkout = useCallback(async () => {
     setLoadingNext(true);
@@ -144,9 +247,9 @@ export function TodayWorkout({
     const pct = totalSets > 0 ? Math.round((completedSets / totalSets) * 100) : 0;
 
     return (
-      <div className="space-y-4 pb-28">
+      <div className="space-y-4 pb-44 md:pb-24">
         {/* Sticky Active Workout Progress Header */}
-        <div className="sticky top-0 z-20 -mx-4 border-b border-slate-200/80 bg-slate-50/95 px-4 py-3 backdrop-blur-md dark:border-obsidian-700/80 dark:bg-obsidian-900/95 md:static md:mx-0 md:rounded-2xl md:border md:p-4">
+        <div className="sticky top-14 z-20 -mx-4 border-b border-slate-200/80 bg-slate-50/95 px-4 py-3 backdrop-blur-md dark:border-obsidian-700/80 dark:bg-obsidian-900/95 md:static md:mx-0 md:rounded-2xl md:border md:p-4">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
@@ -248,9 +351,12 @@ export function TodayWorkout({
                   meta={exMeta}
                   logs={exLogs}
                   restTimer={restTimer}
+                  highlightedExerciseId={highlightedExerciseId}
+                  highlightedSetKey={highlightedSetKey}
                   onUpdateSet={workout.updateSet}
                   onToggleAll={workout.toggleAllExerciseSets}
                   onAddExtraSet={workout.addExtraSet}
+                  onCompletedAction={handleCompletedAction}
                 />
               );
             })}
@@ -276,7 +382,7 @@ export function TodayWorkout({
         </div>
 
         {/* Finish / Abandon Actions */}
-        <div className="flex flex-col gap-2.5 pt-1 sm:flex-row">
+        <div ref={finishSectionRef} className="flex flex-col gap-2.5 pt-1 sm:flex-row">
           <button
             type="button"
             disabled={finishing}
