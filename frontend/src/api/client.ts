@@ -186,6 +186,12 @@ export const api = {
       body: JSON.stringify({ logs }),
     }),
 
+  deleteWorkoutLog: (sessionId: number, exerciseId: number, setNumber: number) =>
+    apiRequest<ExerciseLogBatchResponse>(
+      `/api/workouts/${sessionId}/logs/${exerciseId}/${setNumber}`,
+      { method: 'DELETE' },
+    ),
+
   finishWorkout: (
     sessionId: number,
     payload: { status: 'completed' | 'abandoned'; notes?: string | null },

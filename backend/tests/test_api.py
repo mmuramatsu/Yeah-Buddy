@@ -552,4 +552,56 @@ def test_mock_cloudflare_access_reauth_flow(tmp_path: Path, monkeypatch: pytest.
         assert health_ok.json() == {"status": "ok", "db": "connected"}
 
 
+def test_delete_bonus_set_idempotent_and_protects_target_sets(client):
+    test_client, _ = client
+
+    day = test_client.post("/api/days", json={"name": "Day 1 - Arms"}).json()
+    ex = test_client.post(
+        f"/api/days/{day['id']}/exercises",
+        json={"name": "Hammer Curl", "target_sets": 2, "target_reps": "10-12", "default_weight": 14.0},
+    ).json()
+
+    sess = test_client.post("/api/workouts/start", json={"training_day_id": day["id"]}).json()
+    assert len(sess["logs"]) == 2
+
+    # Add a bonus set (set 3) and mark sets 1 & 2 complete
+    patched = test_client.patch(
+        f"/api/workouts/{sess['id']}/logs",
+        json={
+            "logs": [
+                {"exercise_id": ex["id"], "set_number": 1, "reps_done": 12, "weight_used": 14.0, "is_completed": True},
+                {"exercise_id": ex["id"], "set_number": 2, "reps_done": 12, "weight_used": 14.0, "is_completed": True},
+                {"exercise_id": ex["id"], "set_number": 3, "reps_done": 12, "weight_used": 14.0, "is_completed": False},
+            ]
+        },
+    )
+    assert patched.status_code == 200
+    assert len(patched.json()["logs"]) == 3
+
+    # Cannot delete a planned target set (set 1 or 2)
+    blocked = test_client.delete(f"/api/workouts/{sess['id']}/logs/{ex['id']}/2")
+    assert blocked.status_code == 400
+
+    # Delete accidental bonus set 3
+    deleted = test_client.delete(f"/api/workouts/{sess['id']}/logs/{ex['id']}/3")
+    assert deleted.status_code == 200
+    assert [l["set_number"] for l in deleted.json()["logs"]] == [1, 2]
+
+    # Idempotent retry of same DELETE still succeeds (safe for offline retry queue)
+    deleted_retry = test_client.delete(f"/api/workouts/{sess['id']}/logs/{ex['id']}/3")
+    assert deleted_retry.status_code == 200
+    assert len(deleted_retry.json()["logs"]) == 2
+
+    # Completing session now reports 2/2 sets (100% completion rate)
+    fin = test_client.post(f"/api/workouts/{sess['id']}/finish", json={"status": "completed"}).json()
+    assert fin["completed_sets"] == 2
+    assert fin["total_sets"] == 2
+    assert fin["completion_rate"] == 100.0
+
+    # Deleting from a completed session returns 409 Conflict
+    after_finish = test_client.delete(f"/api/workouts/{sess['id']}/logs/{ex['id']}/3")
+    assert after_finish.status_code == 409
+
+
+
 

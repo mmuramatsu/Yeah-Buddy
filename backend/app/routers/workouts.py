@@ -571,6 +571,63 @@ def upsert_workout_logs(
     )
 
 
+@router.delete("/{session_id}/logs/{exercise_id}/{set_number}", response_model=ExerciseLogBatchResponse)
+def delete_bonus_workout_log(
+    session_id: int,
+    exercise_id: int,
+    set_number: int,
+    conn: sqlite3.Connection = Depends(get_db),
+) -> ExerciseLogBatchResponse:
+    """Idempotently remove a bonus set (set_number > target_sets) from an in_progress session."""
+    session_row = conn.execute(
+        "SELECT id, status FROM workout_sessions WHERE id = ?",
+        (session_id,),
+    ).fetchone()
+    if session_row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workout session not found.")
+    if session_row["status"] != "in_progress":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot modify logs for a {session_row['status']} session.",
+        )
+
+    ex_row = conn.execute(
+        "SELECT target_sets FROM exercises WHERE id = ?",
+        (exercise_id,),
+    ).fetchone()
+    min_protected_sets = int(ex_row["target_sets"]) if ex_row is not None else 1
+    if set_number <= min_protected_sets:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only bonus sets beyond the exercise's target sets can be removed.",
+        )
+
+    with conn:
+        conn.execute(
+            """
+            DELETE FROM exercise_logs
+            WHERE session_id = ? AND exercise_id = ? AND set_number = ?
+            """,
+            (session_id, exercise_id, set_number),
+        )
+
+    updated_rows = conn.execute(
+        """
+        SELECT id, session_id, exercise_id, exercise_name_snapshot,
+               set_number, reps_done, weight_used, is_completed, completed_at
+        FROM exercise_logs
+        WHERE session_id = ?
+        ORDER BY exercise_id ASC, set_number ASC, id ASC
+        """,
+        (session_id,),
+    ).fetchall()
+
+    return ExerciseLogBatchResponse(
+        session_id=session_id,
+        logs=[_row_to_log(r) for r in updated_rows],
+    )
+
+
 @router.post("/{session_id}/finish", response_model=WorkoutSummaryResponse)
 def finish_workout(
     session_id: int,

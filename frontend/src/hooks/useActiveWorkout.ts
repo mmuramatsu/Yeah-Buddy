@@ -16,9 +16,15 @@ interface PendingFinishPayload {
   notes: string | null;
 }
 
+interface PendingDeleteItem {
+  exercise_id: number;
+  set_number: number;
+}
+
 interface PersistedActiveWorkout {
   session: WorkoutSession;
   dirtyLogs: Record<string, ExerciseLogUpsertItem>;
+  deletedLogs?: Record<string, PendingDeleteItem>;
   pendingFinish: PendingFinishPayload | null;
   updatedAt: string;
 }
@@ -36,6 +42,7 @@ function readPersistedWorkout(): PersistedActiveWorkout | null {
     return {
       session: parsed.session,
       dirtyLogs: parsed.dirtyLogs || {},
+      deletedLogs: parsed.deletedLogs || {},
       pendingFinish: parsed.pendingFinish || null,
       updatedAt: parsed.updatedAt || new Date().toISOString(),
     };
@@ -80,6 +87,7 @@ export interface ActiveWorkoutController {
   ) => void;
   toggleAllExerciseSets: (exerciseId: number, completed: boolean) => void;
   addExtraSet: (exerciseId: number) => void;
+  removeExtraSet: (exerciseId: number, setNumber: number) => void;
   finishWorkout: (
     status: 'completed' | 'abandoned',
     notes?: string | null,
@@ -94,6 +102,9 @@ export function useActiveWorkout(onWorkoutFinished?: () => void): ActiveWorkoutC
   const [dirtyLogs, setDirtyLogs] = useState<Record<string, ExerciseLogUpsertItem>>(
     initialPersisted?.dirtyLogs ?? {},
   );
+  const [deletedLogs, setDeletedLogs] = useState<Record<string, PendingDeleteItem>>(
+    initialPersisted?.deletedLogs ?? {},
+  );
   const [pendingFinish, setPendingFinish] = useState<PendingFinishPayload | null>(
     initialPersisted?.pendingFinish ?? null,
   );
@@ -102,7 +113,9 @@ export function useActiveWorkout(onWorkoutFinished?: () => void): ActiveWorkoutC
     typeof navigator !== 'undefined' ? navigator.onLine : true,
   );
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(() => {
-    const dirtyCount = Object.keys(initialPersisted?.dirtyLogs ?? {}).length;
+    const dirtyCount =
+      Object.keys(initialPersisted?.dirtyLogs ?? {}).length +
+      Object.keys(initialPersisted?.deletedLogs ?? {}).length;
     if (typeof navigator !== 'undefined' && !navigator.onLine) return 'offline';
     if (dirtyCount > 0 || initialPersisted?.pendingFinish) return 'pending';
     return initialPersisted?.session ? 'synced' : 'idle';
@@ -113,6 +126,7 @@ export function useActiveWorkout(onWorkoutFinished?: () => void): ActiveWorkoutC
   // Refs for synchronous access inside timers/callbacks without stale closures
   const sessionRef = useRef<WorkoutSession | null>(session);
   const dirtyLogsRef = useRef<Record<string, ExerciseLogUpsertItem>>(dirtyLogs);
+  const deletedLogsRef = useRef<Record<string, PendingDeleteItem>>(deletedLogs);
   const pendingFinishRef = useRef<PendingFinishPayload | null>(pendingFinish);
   const syncInFlightRef = useRef<boolean>(false);
   const debounceTimerRef = useRef<number | null>(null);
@@ -127,19 +141,24 @@ export function useActiveWorkout(onWorkoutFinished?: () => void): ActiveWorkoutC
       nextSession: WorkoutSession | null,
       nextDirty: Record<string, ExerciseLogUpsertItem>,
       nextPendingFinish: PendingFinishPayload | null,
+      nextDeleted: Record<string, PendingDeleteItem> = deletedLogsRef.current,
     ) => {
+      const finalDeleted = nextSession ? nextDeleted : {};
       sessionRef.current = nextSession;
       dirtyLogsRef.current = nextDirty;
+      deletedLogsRef.current = finalDeleted;
       pendingFinishRef.current = nextPendingFinish;
 
       setSession(nextSession);
       setDirtyLogs(nextDirty);
+      setDeletedLogs(finalDeleted);
       setPendingFinish(nextPendingFinish);
 
       if (nextSession) {
         writePersistedWorkout({
           session: nextSession,
           dirtyLogs: nextDirty,
+          deletedLogs: finalDeleted,
           pendingFinish: nextPendingFinish,
           updatedAt: new Date().toISOString(),
         });
@@ -175,8 +194,9 @@ export function useActiveWorkout(onWorkoutFinished?: () => void): ActiveWorkoutC
     if (!active) return true;
 
     const dirtyEntries = Object.entries(dirtyLogsRef.current);
+    const deletedEntries = Object.entries(deletedLogsRef.current);
     const queuedFinish = pendingFinishRef.current;
-    if (dirtyEntries.length === 0 && !queuedFinish) {
+    if (dirtyEntries.length === 0 && deletedEntries.length === 0 && !queuedFinish) {
       setSyncStatus(navigator.onLine ? 'synced' : 'offline');
       return true;
     }
@@ -195,10 +215,28 @@ export function useActiveWorkout(onWorkoutFinished?: () => void): ActiveWorkoutC
     setLastError(null);
 
     try {
-      // 1. Flush any dirty set logs idempotently
-      if (dirtyEntries.length > 0) {
-        const snapshotKeys = dirtyEntries.map(([k]) => k);
-        const snapshotItems = dirtyEntries.map(([, v]) => v);
+      // 1a. Flush any pending bonus-set deletions idempotently
+      if (deletedEntries.length > 0) {
+        for (const [key, item] of deletedEntries) {
+          await api.deleteWorkoutLog(active.id, item.exercise_id, item.set_number);
+          const remainingDeleted: Record<string, PendingDeleteItem> = {
+            ...deletedLogsRef.current,
+          };
+          delete remainingDeleted[key];
+          commitState(
+            sessionRef.current,
+            dirtyLogsRef.current,
+            pendingFinishRef.current,
+            remainingDeleted,
+          );
+        }
+      }
+
+      // 1b. Flush any dirty set logs idempotently
+      const currentDirtyEntries = Object.entries(dirtyLogsRef.current);
+      if (currentDirtyEntries.length > 0) {
+        const snapshotKeys = currentDirtyEntries.map(([k]) => k);
+        const snapshotItems = currentDirtyEntries.map(([, v]) => v);
 
         await api.upsertWorkoutLogs(active.id, snapshotItems);
 
@@ -218,11 +256,19 @@ export function useActiveWorkout(onWorkoutFinished?: () => void): ActiveWorkoutC
           }
         });
 
-        commitState(sessionRef.current, remainingDirty, pendingFinishRef.current);
+        commitState(
+          sessionRef.current,
+          remainingDirty,
+          pendingFinishRef.current,
+          deletedLogsRef.current,
+        );
       }
 
-      // 2. If there are still new dirty edits made while in-flight, flush again before finishing
-      if (Object.keys(dirtyLogsRef.current).length > 0) {
+      // 2. If there are still new dirty edits/deletions made while in-flight, flush again before finishing
+      if (
+        Object.keys(dirtyLogsRef.current).length > 0 ||
+        Object.keys(deletedLogsRef.current).length > 0
+      ) {
         syncInFlightRef.current = false;
         return flushSyncRef.current();
       }
@@ -297,14 +343,16 @@ export function useActiveWorkout(onWorkoutFinished?: () => void): ActiveWorkoutC
       const serverSession = await api.getActiveWorkout();
       const localSession = sessionRef.current;
       const hasUnsyncedWork =
-        Object.keys(dirtyLogsRef.current).length > 0 || pendingFinishRef.current !== null;
+        Object.keys(dirtyLogsRef.current).length > 0 ||
+        Object.keys(deletedLogsRef.current).length > 0 ||
+        pendingFinishRef.current !== null;
 
       if (serverSession) {
         if (localSession && localSession.id === serverSession.id && hasUnsyncedWork) {
           // Preserve local optimistic edits & flush immediately
           await flushSyncRef.current();
         } else {
-          commitState(serverSession, {}, null);
+          commitState(serverSession, {}, null, {});
           setSyncStatus('synced');
         }
       } else {
@@ -368,7 +416,7 @@ export function useActiveWorkout(onWorkoutFinished?: () => void): ActiveWorkoutC
       setLastError(null);
       setLastCompletedSummary(null);
       const created = await api.startWorkout(trainingDayId);
-      commitState(created, {}, null);
+      commitState(created, {}, null, {});
       setSyncStatus('synced');
       return created;
     },
@@ -493,9 +541,10 @@ export function useActiveWorkout(onWorkoutFinished?: () => void): ActiveWorkoutC
       };
 
       const nextLogs = [...current.logs, newLog];
+      const key = logKey(exerciseId, newSetNumber);
       const nextDirty: Record<string, ExerciseLogUpsertItem> = {
         ...dirtyLogsRef.current,
-        [logKey(exerciseId, newSetNumber)]: {
+        [key]: {
           exercise_id: exerciseId,
           set_number: newSetNumber,
           reps_done: newLog.reps_done,
@@ -504,10 +553,42 @@ export function useActiveWorkout(onWorkoutFinished?: () => void): ActiveWorkoutC
           completed_at: null,
         },
       };
+      const nextDeleted: Record<string, PendingDeleteItem> = { ...deletedLogsRef.current };
+      delete nextDeleted[key];
 
-      commitState({ ...current, logs: nextLogs }, nextDirty, pendingFinishRef.current);
+      commitState({ ...current, logs: nextLogs }, nextDirty, pendingFinishRef.current, nextDeleted);
       setSyncStatus(navigator.onLine ? 'pending' : 'offline');
       scheduleDebouncedSync(100);
+    },
+    [commitState, scheduleDebouncedSync],
+  );
+
+  const removeExtraSet = useCallback(
+    (exerciseId: number, setNumber: number) => {
+      const current = sessionRef.current;
+      if (!current) return;
+
+      const meta = current.exercises.find((e) => e.exercise_id === exerciseId);
+      const minProtectedSets = meta?.target_sets ?? 1;
+      if (setNumber <= minProtectedSets) return;
+
+      const nextLogs = current.logs.filter(
+        (l) => !(l.exercise_id === exerciseId && l.set_number === setNumber),
+      );
+      if (nextLogs.length === current.logs.length) return;
+
+      const key = logKey(exerciseId, setNumber);
+      const nextDirty: Record<string, ExerciseLogUpsertItem> = { ...dirtyLogsRef.current };
+      delete nextDirty[key];
+
+      const nextDeleted: Record<string, PendingDeleteItem> = {
+        ...deletedLogsRef.current,
+        [key]: { exercise_id: exerciseId, set_number: setNumber },
+      };
+
+      commitState({ ...current, logs: nextLogs }, nextDirty, pendingFinishRef.current, nextDeleted);
+      setSyncStatus(navigator.onLine ? 'pending' : 'offline');
+      scheduleDebouncedSync(50);
     },
     [commitState, scheduleDebouncedSync],
   );
@@ -568,7 +649,10 @@ export function useActiveWorkout(onWorkoutFinished?: () => void): ActiveWorkoutC
 
   const clearSummary = useCallback(() => setLastCompletedSummary(null), []);
 
-  const pendingCount = Object.keys(dirtyLogs).length + (pendingFinish ? 1 : 0);
+  const pendingCount =
+    Object.keys(dirtyLogs).length +
+    Object.keys(deletedLogs).length +
+    (pendingFinish ? 1 : 0);
 
   return {
     session,
@@ -585,6 +669,7 @@ export function useActiveWorkout(onWorkoutFinished?: () => void): ActiveWorkoutC
     updateSet,
     toggleAllExerciseSets,
     addExtraSet,
+    removeExtraSet,
     finishWorkout,
     retrySyncNow,
   };

@@ -148,6 +148,45 @@ describe('API client reverse-proxy / Cloudflare Access auth expiration detection
       unsub();
     }
   });
+
+  it('sends DELETE for bonus set removal and handles expired proxy auth cleanly', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        mockResponse({
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ session_id: 7, logs: [] }),
+        }),
+      )
+      .mockResolvedValueOnce(mockResponse({ type: 'opaqueredirect', status: 0 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const onExpired = vi.fn();
+    const unsub = subscribeAuthExpired(onExpired);
+
+    try {
+      const ok = await api.deleteWorkoutLog(7, 12, 4);
+      expect(ok).toEqual({ session_id: 7, logs: [] });
+      expect(fetchMock).toHaveBeenNthCalledWith(
+        1,
+        '/api/workouts/7/logs/12/4',
+        expect.objectContaining({
+          method: 'DELETE',
+          credentials: 'same-origin',
+          redirect: 'manual',
+        }),
+      );
+      expect(onExpired).not.toHaveBeenCalled();
+
+      await expect(api.deleteWorkoutLog(7, 12, 5)).rejects.toBeInstanceOf(
+        CloudflareAuthExpiredError,
+      );
+      expect(onExpired).toHaveBeenCalledTimes(1);
+    } finally {
+      unsub();
+    }
+  });
 });
 
 describe('Service Worker navigation & re-authentication mock simulation', () => {

@@ -408,6 +408,7 @@ export function TodayWorkout({
                   onUpdateSet={workout.updateSet}
                   onToggleAll={workout.toggleAllExerciseSets}
                   onAddExtraSet={workout.addExtraSet}
+                  onRemoveExtraSet={workout.removeExtraSet}
                   onCompletedAction={handleCompletedAction}
                 />
               );

@@ -8,6 +8,7 @@ import {
   Info,
   Minus,
   Plus,
+  Trash2,
 } from 'lucide-react';
 import type { ExerciseLog, WorkoutExerciseMeta } from '../../api/types';
 import type { RestTimerController } from '../../hooks/useRestTimer';
@@ -28,6 +29,7 @@ interface ExerciseCardProps {
   ) => void;
   onToggleAll: (exerciseId: number, completed: boolean) => void;
   onAddExtraSet: (exerciseId: number) => void;
+  onRemoveExtraSet: (exerciseId: number, setNumber: number) => void;
   onCompletedAction?: (exerciseId: number, setNumber: number | null) => void;
 }
 
@@ -51,6 +53,7 @@ export function ExerciseCard({
   onUpdateSet,
   onToggleAll,
   onAddExtraSet,
+  onRemoveExtraSet,
   onCompletedAction,
 }: ExerciseCardProps) {
   const exerciseId = meta.exercise_id;
@@ -272,9 +275,10 @@ export function ExerciseCard({
 
       {/* Sets List */}
       <div className="divide-y divide-slate-100 dark:divide-obsidian-700/60">
-        {logs.map((log) => {
+        {logs.map((log, idx) => {
           const rowKey = `${log.exercise_id}:${log.set_number}`;
           const isRowHighlighted = highlightedSetKey === rowKey;
+          const isBonusSet = log.set_number > meta.target_sets;
           return (
             <div
               key={`${log.exercise_id}-${log.set_number}`}
@@ -287,16 +291,35 @@ export function ExerciseCard({
                     : ''
               }`}
             >
+              {isBonusSet && exerciseId !== null && (
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center rounded-md bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                    Bonus Set
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onRemoveExtraSet(exerciseId, log.set_number)}
+                    aria-label={`Remove bonus set ${idx + 1} for ${meta.name}`}
+                    className="inline-flex min-h-[44px] -my-1.5 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-rose-600 transition-colors hover:bg-rose-500/10 active:scale-95 dark:text-rose-400"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Remove</span>
+                  </button>
+                </div>
+              )}
+
               <div className="flex items-center gap-2 sm:gap-3">
                 {/* Set Badge */}
                 <div
                   className={`flex h-9 w-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold tabular-nums ${
                     log.is_completed
                       ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
-                      : 'bg-slate-100 text-slate-500 dark:bg-obsidian-800 dark:text-slate-400'
+                      : isBonusSet
+                        ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                        : 'bg-slate-100 text-slate-500 dark:bg-obsidian-800 dark:text-slate-400'
                   }`}
                 >
-                  {log.set_number}
+                  {idx + 1}
                 </div>
 
                 {/* Weight & Reps Inputs (responsive compact steppers with >=44px tap targets) */}
