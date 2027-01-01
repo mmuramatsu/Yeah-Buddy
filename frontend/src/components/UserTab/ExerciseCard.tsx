@@ -308,10 +308,10 @@ export function ExerciseCard({
                 </div>
               )}
 
-              <div className="flex items-center gap-2 sm:gap-3">
+              <div className="flex items-center gap-1.5 sm:gap-3">
                 {/* Set Badge */}
                 <div
-                  className={`flex h-9 w-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold tabular-nums ${
+                  className={`flex h-9 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold tabular-nums sm:w-8 ${
                     log.is_completed
                       ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
                       : isBonusSet
@@ -323,18 +323,18 @@ export function ExerciseCard({
                 </div>
 
                 {/* Weight & Reps Inputs (responsive compact steppers with >=44px tap targets) */}
-                <div className="grid min-w-0 flex-1 grid-cols-2 gap-2">
+                <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] gap-1.5 sm:grid-cols-2 sm:gap-2">
                   {/* Weight Stepper */}
-                  <div className="flex flex-col">
+                  <div className="flex min-w-0 flex-col">
                     <span className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                       Weight (kg)
                     </span>
-                    <div className="flex items-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50 dark:border-obsidian-700 dark:bg-obsidian-900">
+                    <div className="flex min-w-0 items-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50 dark:border-obsidian-700 dark:bg-obsidian-900">
                       <button
                         type="button"
                         onClick={() => handleWeightDelta(log, -1)}
                         aria-label={`Decrease weight for set ${log.set_number}`}
-                        className="flex min-h-[44px] min-w-[36px] flex-1 items-center justify-center text-slate-500 hover:bg-slate-200/70 active:bg-slate-300/60 dark:text-slate-300 dark:hover:bg-obsidian-800"
+                        className="flex min-h-[44px] w-8 shrink-0 items-center justify-center text-slate-500 hover:bg-slate-200/70 active:bg-slate-300/60 dark:text-slate-300 dark:hover:bg-obsidian-800 sm:w-10"
                       >
                         <Minus className="h-3.5 w-3.5" />
                       </button>
@@ -354,13 +354,13 @@ export function ExerciseCard({
                             weight_used: Number.isNaN(parsed) ? null : parsed,
                           });
                         }}
-                        className="min-h-[44px] w-14 bg-transparent text-center text-sm font-bold text-slate-900 tabular-nums focus:outline-none dark:text-white"
+                        className="min-h-[44px] min-w-0 w-0 flex-1 bg-transparent px-0.5 text-center text-[13px] font-bold text-slate-900 tabular-nums focus:outline-none dark:text-white sm:text-sm"
                       />
                       <button
                         type="button"
                         onClick={() => handleWeightDelta(log, 1)}
                         aria-label={`Increase weight for set ${log.set_number}`}
-                        className="flex min-h-[44px] min-w-[36px] flex-1 items-center justify-center text-slate-500 hover:bg-slate-200/70 active:bg-slate-300/60 dark:text-slate-300 dark:hover:bg-obsidian-800"
+                        className="flex min-h-[44px] w-8 shrink-0 items-center justify-center text-slate-500 hover:bg-slate-200/70 active:bg-slate-300/60 dark:text-slate-300 dark:hover:bg-obsidian-800 sm:w-10"
                       >
                         <Plus className="h-3.5 w-3.5" />
                       </button>
@@ -368,16 +368,16 @@ export function ExerciseCard({
                   </div>
 
                   {/* Reps Stepper */}
-                  <div className="flex flex-col">
+                  <div className="flex min-w-0 flex-col">
                     <span className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                       Reps
                     </span>
-                    <div className="flex items-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50 dark:border-obsidian-700 dark:bg-obsidian-900">
+                    <div className="flex min-w-0 items-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50 dark:border-obsidian-700 dark:bg-obsidian-900">
                       <button
                         type="button"
                         onClick={() => handleRepsDelta(log, -1)}
                         aria-label={`Decrease reps for set ${log.set_number}`}
-                        className="flex min-h-[44px] min-w-[36px] flex-1 items-center justify-center text-slate-500 hover:bg-slate-200/70 active:bg-slate-300/60 dark:text-slate-300 dark:hover:bg-obsidian-800"
+                        className="flex min-h-[44px] w-8 shrink-0 items-center justify-center text-slate-500 hover:bg-slate-200/70 active:bg-slate-300/60 dark:text-slate-300 dark:hover:bg-obsidian-800 sm:w-10"
                       >
                         <Minus className="h-3.5 w-3.5" />
                       </button>
@@ -397,13 +397,13 @@ export function ExerciseCard({
                             reps_done: Number.isNaN(parsed) ? null : parsed,
                           });
                         }}
-                        className="min-h-[44px] w-12 bg-transparent text-center text-sm font-bold text-slate-900 tabular-nums focus:outline-none dark:text-white"
+                        className="min-h-[44px] min-w-0 w-0 flex-1 bg-transparent px-0.5 text-center text-[13px] font-bold text-slate-900 tabular-nums focus:outline-none dark:text-white sm:text-sm"
                       />
                       <button
                         type="button"
                         onClick={() => handleRepsDelta(log, 1)}
                         aria-label={`Increase reps for set ${log.set_number}`}
-                        className="flex min-h-[44px] min-w-[36px] flex-1 items-center justify-center text-slate-500 hover:bg-slate-200/70 active:bg-slate-300/60 dark:text-slate-300 dark:hover:bg-obsidian-800"
+                        className="flex min-h-[44px] w-8 shrink-0 items-center justify-center text-slate-500 hover:bg-slate-200/70 active:bg-slate-300/60 dark:text-slate-300 dark:hover:bg-obsidian-800 sm:w-10"
                       >
                         <Plus className="h-3.5 w-3.5" />
                       </button>
@@ -411,7 +411,7 @@ export function ExerciseCard({
                   </div>
                 </div>
 
-                {/* Set Done Button (>=48x48px for effortless one-handed gym taps) */}
+                {/* Set Done Button (>=44x44px mobile, >=48x48px sm+ for effortless one-handed gym taps) */}
                 <div className="pt-4">
                   <button
                     type="button"
@@ -422,7 +422,7 @@ export function ExerciseCard({
                         ? `Mark ${meta.name} set ${log.set_number} incomplete`
                         : `Mark ${meta.name} set ${log.set_number} done`
                     }
-                    className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border-2 font-bold transition-all active:scale-90 ${
+                    className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 font-bold transition-all active:scale-90 sm:h-12 sm:w-12 ${
                       log.is_completed
                         ? 'border-emerald-500 bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/25'
                         : 'border-slate-300 bg-white text-slate-400 hover:border-amber-400 hover:text-amber-500 dark:border-obsidian-700 dark:bg-obsidian-800 dark:text-slate-500 dark:hover:border-amber-500/70'
