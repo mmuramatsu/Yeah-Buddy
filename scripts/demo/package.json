@@ -1,0 +1,13 @@
+{
+  "name": "yeah-buddy-demo-capture",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "capture": "node capture_demo.mjs",
+    "capture:mp4": "node capture_demo.mjs --mp4"
+  },
+  "devDependencies": {
+    "playwright": "^1.52.0"
+  }
+}

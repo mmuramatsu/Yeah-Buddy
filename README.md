@@ -2,6 +2,34 @@
 
 A lightweight, single-user Progressive Web App (PWA) for managing personal workout splits, executing gym sessions one-handed on mobile, and tracking workout adherence & lift progression. Runs as a single Docker container with SQLite persistence.
 
+## Demo & Screenshots
+
+| One-Handed Workout Flow (Mobile) | Stats, Adherence & Admin (Desktop) |
+| :---: | :---: |
+| <img src="docs/media/demo-workout-mobile.gif" alt="Mobile workout execution demo" width="260" /> | <img src="docs/media/demo-stats-admin-desktop.gif" alt="Desktop stats and admin tour" width="600" /> |
+
+<details>
+<summary><strong>View Static Screenshots (Mobile, Desktop, Dark &amp; Light Theme)</strong></summary>
+<br />
+
+| Active Workout + Rest Timer | Post-Workout Summary |
+| :---: | :---: |
+| <img src="docs/media/workout-mobile-dark.png" alt="Active workout with live rest timer" width="260" /> | <img src="docs/media/summary-mobile-dark.png" alt="Post-workout summary modal" width="260" /> |
+
+**Stats &amp; 12-Week Adherence** *(automatically adapts to your GitHub theme)*
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/stats-desktop-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/media/stats-desktop-light.png" />
+  <img src="docs/media/stats-desktop-dark.png" alt="Stats, 12-week adherence heatmap, and lift progression chart" width="100%" />
+</picture>
+
+**Routine &amp; Exercise Admin**
+
+<img src="docs/media/admin-desktop-dark.png" alt="Routine and exercise administration view" width="100%" />
+
+</details>
+
 ## Features
 
 - **Unified Tabbed Shell (User | Admin):** Instant tab switching via bottom nav (mobile) or top nav (desktop) while preserving active workout state, edited sets, and running rest timers.
@@ -113,3 +141,17 @@ For a single-origin production preview (FastAPI serving the built frontend):
 cd frontend && npm run build
 cd ../backend && uvicorn app.main:app --host 0.0.0.0 --port 3002
 ```
+
+### 3. Regenerating Demo Media
+
+The README GIFs and screenshots under `docs/media/` are generated reproducibly using a temporary seeded SQLite database (never touching `./data/gym.db`), Playwright, and `ffmpeg`:
+
+```bash
+cd scripts/demo
+npm install
+npm run capture
+# Optional: also export 30 fps MP4 clips (for GitHub-hosted inline video)
+npm run capture:mp4
+```
+
+Requires `ffmpeg` on `PATH` and the backend Python environment (`backend/.venv`). If Playwright reports a missing browser binary, run `npx playwright install chromium` in `scripts/demo/`.

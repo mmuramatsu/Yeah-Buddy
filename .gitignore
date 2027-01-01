@@ -23,3 +23,7 @@ docker-compose.cloudflare.yml
 .DS_Store
 Thumbs.db
 .env
+
+# Demo capture tooling
+scripts/demo/node_modules/
+scripts/demo/.tmp/
